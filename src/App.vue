@@ -26,6 +26,8 @@ interface Recipient {
   title: string;
   content: string;
   last_used?: string;
+  group_name?: string;
+  name?: string;
 }
 
 interface ContactGroup {
@@ -40,8 +42,11 @@ interface RecipientData {
 interface SendTask {
   id: string;
   recipient: Recipient;
+  attachments: string[];
   status: string;
   error: string | null;
+  start_time: string | null;
+  end_time: string | null;
 }
 
 // State
@@ -90,6 +95,18 @@ const updateTasks = async () => {
     tasks.value = newTasks;
   } catch (e) {
     console.error("Failed to get tasks:", e);
+  }
+};
+
+const openLogFile = async (startTime: string | null) => {
+  if (!startTime) return;
+  try {
+    // Extract date YYYYMMDD from YYYY-MM-DD HH:MM:SS
+    const date = startTime.split(' ')[0].replace(/-/g, '');
+    await invoke("open_log_file", { date });
+  } catch (e) {
+    console.error("Failed to open log file:", e);
+    alert(e);
   }
 };
 
@@ -359,7 +376,11 @@ async function loadData() {
     // Convert to reactive group list
     groupList.value = data.groups.map(g => ({
       name: g.name,
-      recipients: [...g.recipients],
+      recipients: g.recipients.map(r => ({
+        ...r,
+        group_name: g.name,
+        name: r.title
+      })),
       collapsed: true
     }));
     
@@ -415,7 +436,9 @@ async function sendEmail() {
         recipient: {
           ...r,
           title: emailSubject.value,
-          content: emailContent.value
+          content: emailContent.value,
+          group_name: r.group_name || "未分组",
+          name: r.name || r.title || r.email
         },
         attachments: attachments.value,
       });
@@ -692,47 +715,73 @@ onMounted(() => {
 
         <!-- Editor Side -->
         <div class="flex-1 overflow-y-auto p-8 max-w-3xl mx-auto w-full">
-          <h2 class="text-2xl font-bold mb-6">新建邮件</h2>
+          <h2 class="text-2xl font-bold mb-8 text-gray-900">新建邮件</h2>
           
-          <div class="space-y-4">
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">收件人</label>
-              <div class="min-h-[42px] w-full border-b border-gray-300 py-2 flex flex-wrap gap-2 items-center">
-                <div v-for="(r, index) in selectedRecipients" :key="r.email" class="bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded-md flex items-center space-x-1 border border-blue-100 group">
-                  <span class="font-medium">{{ r.title }}</span>
-                  <span class="text-[10px] opacity-60">&lt;{{ r.email }}&gt;</span>
-                  <button @click="selectedRecipients.splice(index, 1)" class="hover:text-red-500 transition-colors">✕</button>
+          <div class="space-y-6">
+            <!-- Recipients List Box -->
+            <div class="space-y-2">
+              <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">收件人</label>
+              <div class="min-h-[100px] max-h-[200px] overflow-y-auto border border-gray-200 rounded-lg p-3 bg-gray-50/50 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 transition-all">
+                <div v-if="selectedRecipients.length === 0" class="text-sm text-gray-400 h-full flex items-center justify-center italic">
+                  从左侧选择联系人或在下方输入邮箱...
                 </div>
+                <div class="flex flex-wrap gap-2">
+                  <div 
+                    v-for="r in selectedRecipients" 
+                    :key="r.email"
+                    class="flex items-center bg-white border border-gray-200 rounded-md px-2 py-1 shadow-sm group hover:border-blue-300 transition-colors"
+                  >
+                    <div class="flex flex-col mr-2">
+                      <span class="text-xs font-medium text-gray-700">{{ r.title || '无备注' }}</span>
+                      <span class="text-[10px] text-gray-400">{{ r.email }}</span>
+                    </div>
+                    <button 
+                      @click="toggleRecipientSelection(r)"
+                      class="text-gray-400 hover:text-red-500 transition-colors p-0.5"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <!-- Manual Input -->
+              <div class="flex space-x-2">
                 <input 
-                  v-if="selectedRecipients.length === 0"
-                  v-model="recipient.email" 
-                  type="email" 
-                  class="flex-1 outline-none bg-transparent text-sm" 
-                  placeholder="从左侧选择联系人或输入邮箱..." 
-                  @keyup.enter="if(recipient.email) { selectedRecipients.push({ ...recipient, title: recipient.email }); recipient.email = '' }"
+                  type="text" 
+                  v-model="recipient.email"
+                  placeholder="输入邮箱地址并按回车添加..."
+                  @keyup.enter="if(recipient.email) { toggleRecipientSelection({email: recipient.email, title: '', content: ''}); recipient.email = '' }"
+                  class="flex-1 bg-transparent border-b border-gray-200 py-2 text-sm outline-none focus:border-blue-500 transition-all"
                 />
-                <button 
-                  v-if="selectedRecipients.length > 0"
-                  @click="selectedRecipients = []" 
-                  class="text-[10px] text-gray-400 hover:text-red-500 transition-colors ml-auto"
-                >
-                  清空全部
-                </button>
               </div>
             </div>
-            
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">主题</label>
-              <input v-model="emailSubject" type="text" class="w-full border-b border-gray-300 focus:border-blue-500 outline-none py-2 bg-transparent transition-colors" placeholder="输入邮件主题" />
+
+            <div class="space-y-2">
+              <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">主题</label>
+              <input 
+                type="text" 
+                v-model="emailSubject"
+                placeholder="输入邮件主题"
+                class="w-full bg-transparent border-b border-gray-200 py-2 text-sm outline-none focus:border-blue-500 transition-all"
+              />
             </div>
-            
-            <div class="pt-4">
-              <label class="block text-sm font-medium text-gray-700 mb-1">内容</label>
-              <textarea v-model="emailContent" rows="12" class="w-full border border-gray-200 rounded-lg p-4 focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none resize-none bg-gray-50" placeholder="在这里输入您的邮件内容..."></textarea>
+
+            <div class="space-y-2">
+              <label class="text-xs font-bold text-gray-400 uppercase tracking-widest">内容</label>
+              <textarea 
+                v-model="emailContent"
+                placeholder="在这里输入您的邮件内容..."
+                class="w-full h-64 bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm outline-none focus:border-blue-500 transition-all resize-none"
+              ></textarea>
             </div>
-            
+
             <div class="flex justify-end pt-4">
-              <button @click="sendEmail" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-medium transition-colors shadow-sm">
+              <button 
+                @click="sendEmail"
+                class="bg-blue-600 text-white px-8 py-2.5 rounded-lg text-sm font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 active:transform active:scale-95 transition-all"
+              >
                 发送邮件
               </button>
             </div>
@@ -774,7 +823,12 @@ onMounted(() => {
                   <!-- Progress Bar -->
                   <div class="mt-3 max-w-md">
                     <div class="flex justify-between items-center mb-1">
-                      <span class="text-xs text-gray-500">{{ task.recipient.title }}</span>
+                      <div class="flex items-center space-x-2">
+                        <span class="text-xs text-gray-500">{{ task.recipient.title }}</span>
+                        <span class="text-[10px] text-blue-500 font-mono bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100">
+                          {{ task.id.slice(0, 8) }}
+                        </span>
+                      </div>
                       <span class="text-[10px] font-mono text-gray-400">
                         {{ 
                           task.status === 'completed' ? '100%' : 
@@ -801,16 +855,29 @@ onMounted(() => {
                     </div>
                   </div>
                 </div>
-                <div class="text-xs text-gray-400 font-mono ml-4">
-                  {{ task.id.slice(0, 8) }}
+                <div v-if="task.status === 'completed' || task.status === 'failed'" class="ml-4 flex items-center">
+                  <button 
+                    @click.stop="openLogFile(task.start_time)"
+                    class="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all border border-transparent hover:border-blue-100 group/btn"
+                    title="打开当天日志文件"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                  </button>
                 </div>
               </div>
 
-              <!-- Task Details Expansion -->
               <div v-if="isTaskExpanded(task.id)" class="mt-4 pt-4 border-t border-gray-50 text-[11px] space-y-3 animate-fade-in" @click.stop>
                 <div class="bg-gray-50 p-3 rounded">
-                  <div class="text-gray-400 mb-2 font-bold uppercase text-[10px] tracking-wider">邮件内容预览</div>
-                  <div class="text-gray-600 whitespace-pre-wrap max-h-40 overflow-y-auto leading-relaxed">{{ task.recipient.content }}</div>
+                  <div class="text-gray-400 mb-2 font-bold uppercase text-[10px] tracking-wider">附件列表预览</div>
+                  <div v-if="task.attachments.length > 0" class="space-y-1 max-h-40 overflow-y-auto">
+                    <div v-for="file in task.attachments" :key="file" class="flex items-center text-gray-600">
+                      <span class="mr-2">📄</span>
+                      <span class="truncate">{{ getFileName(file) }}</span>
+                    </div>
+                  </div>
+                  <div v-else class="text-gray-400 italic">无附件</div>
                 </div>
                 <div v-if="task.error" class="text-red-600 bg-red-50 p-2 rounded border border-red-100">
                   <div class="font-bold text-[10px] uppercase mb-1">错误详情</div>

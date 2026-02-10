@@ -29,6 +29,8 @@ pub struct Recipient {
     pub title: String,
     pub content: String,
     pub last_used: Option<String>,
+    pub group_name: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,4 +51,6 @@ pub struct SendTask {
     pub attachments: Vec<String>,
     pub status: String, // pending, sending, completed, failed
     pub error: Option<String>,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
 }

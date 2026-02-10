@@ -118,6 +118,41 @@ async fn save_recipients(data: RecipientData) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn open_log_file(date: String) -> Result<(), String> {
+    let mut path = PathBuf::from("SendReport");
+    
+    // Check if we are running from src-tauri
+    if !path.exists() && fs::metadata("src").is_err() {
+        let mut parent_path = PathBuf::from("..");
+        parent_path.push("SendReport");
+        path = parent_path;
+    }
+    
+    path.push(format!("{}.log", date));
+    
+    if !path.exists() {
+        return Err("日志文件不存在".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        Command::new("notepad")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("无法打开日志文件: {}", e))?;
+    }
+    
+    #[cfg(not(target_os = "windows"))]
+    {
+        // For other OS, we could use 'open' or 'xdg-open'
+        return Err("当前操作系统暂不支持直接打开日志".to_string());
+    }
+    
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
     tauri::Builder::default()
@@ -127,7 +162,8 @@ async fn main() {
             get_tasks,
             load_email_accounts,
             load_recipients,
-            save_recipients
+            save_recipients,
+            open_log_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
