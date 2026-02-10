@@ -18,34 +18,47 @@ use crate::pool::SendPool;
 
 #[tauri::command]
 async fn load_email_accounts() -> Result<HashMap<String, EmailAccount>, String> {
-    let mut path = PathBuf::from("..");
-    path.push("config");
-    path.push("email_accounts.json");
+    let mut path = PathBuf::from("email_accounts.json");
     
     if !path.exists() {
-        // Try current dir config
-        path = PathBuf::from("config");
-        path.push("email_accounts.json");
+        // Try parent dir (common in dev mode)
+        let mut parent_path = PathBuf::from("..");
+        parent_path.push("email_accounts.json");
+        if parent_path.exists() {
+            path = parent_path;
+        } else {
+            // Try config/email_accounts.json
+            let mut config_path = PathBuf::from("config");
+            config_path.push("email_accounts.json");
+            if config_path.exists() {
+                path = config_path;
+            } else {
+                return Err("未找到 email_accounts.json 配置文件".to_string());
+            }
+        }
     }
 
     let content = fs::read_to_string(&path)
-        .map_err(|e| format!("Failed to read email accounts: {}", e))?;
+        .map_err(|e| format!("无法读取账号配置: {}", e))?;
     
     let accounts: HashMap<String, EmailAccount> = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse email accounts: {}", e))?;
+        .map_err(|e| format!("解析账号配置失败: {}", e))?;
     
     Ok(accounts)
 }
 
 #[tauri::command]
 async fn load_recipients() -> Result<RecipientData, String> {
-    let mut path = PathBuf::from("..");
-    path.push("data");
+    let mut path = PathBuf::from("data");
     path.push("email_recipients.json");
 
     if !path.exists() {
-        path = PathBuf::from("data");
-        path.push("email_recipients.json");
+        let mut parent_path = PathBuf::from("..");
+        parent_path.push("data");
+        parent_path.push("email_recipients.json");
+        if parent_path.exists() {
+            path = parent_path;
+        }
     }
 
     if !path.exists() {
@@ -53,7 +66,7 @@ async fn load_recipients() -> Result<RecipientData, String> {
     }
 
     let content = fs::read_to_string(&path)
-        .map_err(|e| format!("Failed to read recipients: {}", e))?;
+        .map_err(|e| format!("无法读取联系人数据: {}", e))?;
     
     // Try to parse as the new structure (Vec<ContactGroup>)
     match serde_json::from_str::<RecipientData>(&content) {
@@ -72,7 +85,7 @@ async fn load_recipients() -> Result<RecipientData, String> {
                 }
                 Ok(RecipientData { groups })
             } else {
-                Err("Failed to parse recipients (both new and legacy format)".to_string())
+                Err("联系人数据格式不正确".to_string())
             }
         }
     }

@@ -161,6 +161,20 @@ const contextMenu = ref({
   showSubMenu: '' as 'move' | 'copy' | ''
 });
 
+// Edit Modal States
+const editGroupModal = ref({
+  show: false,
+  oldName: "",
+  newName: "",
+});
+
+const editContactModal = ref({
+  show: false,
+  contact: { title: "", email: "", content: "" } as Recipient,
+  originalEmail: "",
+  group: null as GroupItem | null,
+});
+
 const allCollapsed = computed(() => groupList.value.every(g => g.collapsed));
 
 function expandAll() {
@@ -286,6 +300,64 @@ function addContact() {
       }
     }
     contextMenu.value.show = false;
+  }
+
+  // Edit Logic
+  function openEditGroupModal(group: GroupItem) {
+    editGroupModal.value = {
+      show: true,
+      oldName: group.name,
+      newName: group.name,
+    };
+  }
+
+  function updateGroupName() {
+    const { oldName, newName } = editGroupModal.value;
+    if (!newName.trim()) {
+      alert("分组名称不能为空");
+      return;
+    }
+    if (oldName === newName) {
+      editGroupModal.value.show = false;
+      return;
+    }
+    if (groupList.value.some(g => g.name === newName && g.name !== oldName)) {
+      alert("分组名称已存在");
+      return;
+    }
+
+    const group = groupList.value.find(g => g.name === oldName);
+    if (group) {
+      group.name = newName.trim();
+      saveData();
+    }
+    editGroupModal.value.show = false;
+  }
+
+  function openEditContactModal(contact: Recipient, group: GroupItem) {
+    editContactModal.value = {
+      show: true,
+      contact: { ...contact },
+      originalEmail: contact.email,
+      group: group,
+    };
+  }
+
+  function updateContact() {
+    const { contact, originalEmail, group } = editContactModal.value;
+    if (!contact.title.trim() || !contact.email.trim()) {
+      alert("名称和邮箱不能为空");
+      return;
+    }
+
+    if (group) {
+      const index = group.recipients.findIndex(r => r.email === originalEmail);
+      if (index !== -1) {
+        group.recipients[index] = { ...contact };
+        saveData();
+      }
+    }
+    editContactModal.value.show = false;
   }
 
   async function addAttachments() {
@@ -586,6 +658,15 @@ onMounted(() => {
                     <div class="flex items-center space-x-2 flex-1 cursor-pointer" @click="group.collapsed = !group.collapsed">
                       <span class="text-[10px] transition-transform duration-200 w-3 inline-block text-center" :class="{ '-rotate-90': group.collapsed }">▼</span>
                       <span>{{ group.name }}</span>
+                      <button 
+                        @click.stop="openEditGroupModal(group)"
+                        class="opacity-0 group-hover/header:opacity-100 hover:text-blue-600 transition-all p-1"
+                        title="重命名分组"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        </svg>
+                      </button>
                     </div>
                     <div class="flex items-center space-x-3">
                       <!-- Group Multi-select checkbox -->
@@ -995,12 +1076,81 @@ onMounted(() => {
 
       <div class="h-px bg-gray-100 my-1"></div>
 
+      <!-- Edit Contact -->
+      <div 
+        @click="openEditContactModal(contextMenu.targetContact, contextMenu.targetGroup)"
+        class="px-4 py-2 hover:bg-blue-50 hover:text-blue-600 cursor-pointer flex items-center gap-2"
+      >
+        <span>✏️</span> 编辑联系人
+      </div>
+
+      <div class="h-px bg-gray-100 my-1"></div>
+
       <!-- Delete -->
       <div 
         @click="deleteContact"
         class="px-4 py-2 hover:bg-red-50 text-red-600 cursor-pointer flex items-center gap-2"
       >
         <span>🗑️</span> 删除
+      </div>
+    </div>
+
+    <!-- Edit Group Modal -->
+    <div v-if="editGroupModal.show" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+      <div class="bg-white rounded-xl shadow-2xl w-96 overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
+          <h3 class="font-bold text-gray-900">重命名分组</h3>
+          <button @click="editGroupModal.show = false" class="text-gray-400 hover:text-gray-600 transition-colors">✕</button>
+        </div>
+        <div class="p-6">
+          <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">分组名称</label>
+          <input 
+            v-model="editGroupModal.newName" 
+            type="text" 
+            class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            placeholder="输入新的分组名称"
+            @keyup.enter="updateGroupName"
+          />
+        </div>
+        <div class="px-6 py-4 bg-gray-50 flex justify-end gap-3">
+          <button @click="editGroupModal.show = false" class="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 rounded-lg transition-colors">取消</button>
+          <button @click="updateGroupName" class="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md shadow-blue-200 transition-all">保存修改</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Contact Modal -->
+    <div v-if="editContactModal.show" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+      <div class="bg-white rounded-xl shadow-2xl w-[450px] overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
+          <h3 class="font-bold text-gray-900">编辑联系人</h3>
+          <button @click="editContactModal.show = false" class="text-gray-400 hover:text-gray-600 transition-colors">✕</button>
+        </div>
+        <div class="p-6 space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">姓名 / 标题</label>
+            <input 
+              v-model="editContactModal.contact.title" 
+              type="text" 
+              class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              placeholder="联系人姓名"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">邮箱地址</label>
+            <input 
+              v-model="editContactModal.contact.email" 
+              type="email" 
+              class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              placeholder="email@example.com"
+              @keyup.enter="updateContact"
+            />
+          </div>
+        </div>
+        <div class="px-6 py-4 bg-gray-50 flex justify-end gap-3">
+          <button @click="editContactModal.show = false" class="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 rounded-lg transition-colors">取消</button>
+          <button @click="updateContact" class="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md shadow-blue-200 transition-all">保存修改</button>
+        </div>
       </div>
     </div>
   </div>
