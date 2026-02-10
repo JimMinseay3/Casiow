@@ -468,6 +468,7 @@ async function loadData() {
     }
   } catch (e) {
     console.error("Failed to load data:", e);
+    alert("加载数据失败: " + e);
   }
 }
 
@@ -481,6 +482,45 @@ function updateConfigFromAccount(key: string) {
       password: acc.password,
       sender_name: acc.sender_name,
     };
+  }
+}
+
+async function importAccounts() {
+  try {
+    const result = await invoke("import_email_accounts") as Record<string, EmailAccount>;
+    accounts.value = result;
+    const keys = Object.keys(result);
+    if (keys.length > 0) {
+      selectedAccountKey.value = keys[0];
+      updateConfigFromAccount(selectedAccountKey.value);
+    }
+    alert("账号导入成功！");
+  } catch (e) {
+    if (e !== "取消导入") {
+      alert("导入失败: " + e);
+    }
+  }
+}
+
+async function importRecipients() {
+  try {
+    const result = await invoke("import_recipients") as RecipientData;
+    recipientData.value = result;
+    // Update groupList
+    groupList.value = result.groups.map(g => ({
+      name: g.name,
+      recipients: g.recipients.map(r => ({
+        ...r,
+        group_name: g.name,
+        name: r.title
+      })),
+      collapsed: true
+    }));
+    alert("联系人导入成功！");
+  } catch (e) {
+    if (e !== "取消导入") {
+      alert("导入失败: " + e);
+    }
   }
 }
 
@@ -1008,6 +1048,27 @@ onMounted(() => {
           
           <div class="bg-blue-50 p-4 rounded-md text-sm text-blue-800">
             注：这些设置当前仅在本次会话的内存中存储。在完整实现中，它们将被保存到磁盘。
+          </div>
+
+          <div class="pt-6 border-t border-gray-200">
+            <h3 class="text-sm font-bold text-gray-900 mb-4">数据导入</h3>
+            <div class="flex flex-wrap gap-4">
+              <button 
+                @click="importAccounts"
+                class="bg-white border border-gray-300 hover:border-blue-500 hover:text-blue-600 text-gray-700 px-4 py-2 rounded-md text-sm transition-all flex items-center space-x-2 shadow-sm"
+              >
+                <span>📥</span>
+                <span>导入账号信息</span>
+              </button>
+              <button 
+                @click="importRecipients"
+                class="bg-white border border-gray-300 hover:border-blue-500 hover:text-blue-600 text-gray-700 px-4 py-2 rounded-md text-sm transition-all flex items-center space-x-2 shadow-sm"
+              >
+                <span>📥</span>
+                <span>导入联系人信息</span>
+              </button>
+            </div>
+            <p class="mt-2 text-xs text-gray-400">支持从外部 .json 文件导入配置，导入后将覆盖当前应用内的数据并自动保存。</p>
           </div>
         </div>
       </div>
