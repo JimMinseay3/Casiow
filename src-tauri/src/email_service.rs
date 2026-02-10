@@ -55,8 +55,23 @@ impl EmailSender {
             if path.exists() {
                 let filename = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                 let body = fs::read(path).map_err(|e| e.to_string())?;
+                
+                let content_type = if filename.to_lowercase().ends_with(".pdf") {
+                    "application/pdf"
+                } else if filename.to_lowercase().ends_with(".png") {
+                    "image/png"
+                } else if filename.to_lowercase().ends_with(".jpg") || filename.to_lowercase().ends_with(".jpeg") {
+                    "image/jpeg"
+                } else if filename.to_lowercase().ends_with(".xlsx") {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                } else if filename.to_lowercase().ends_with(".docx") {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                } else {
+                    "application/octet-stream"
+                };
+
                 let attachment = lettre::message::Attachment::new(filename)
-                    .body(body, lettre::message::header::ContentType::parse("application/octet-stream").unwrap());
+                    .body(body, lettre::message::header::ContentType::parse(content_type).unwrap());
                 multipart = multipart.singlepart(lettre::message::SinglePart::from(attachment));
             }
         }
