@@ -46,6 +46,53 @@ interface SendTask {
 
 // State
 const tasks = ref<SendTask[]>([]);
+const expandedTasks = ref<Set<string>>(new Set());
+const notifiedTasks = ref<Set<string>>(new Set());
+
+const toggleTaskExpansion = (taskId: string) => {
+  if (expandedTasks.value.has(taskId)) {
+    expandedTasks.value.delete(taskId);
+  } else {
+    expandedTasks.value.add(taskId);
+  }
+};
+
+const isTaskExpanded = (taskId: string) => expandedTasks.value.has(taskId);
+
+// Use browser notification or a custom toast
+const showNotification = (title: string, body: string) => {
+  if ("Notification" in window) {
+    if (Notification.permission === "granted") {
+      new Notification(title, { body });
+    } else if (Notification.permission !== "denied") {
+      Notification.requestPermission().then(permission => {
+        if (permission === "granted") {
+          new Notification(title, { body });
+        }
+      });
+    }
+  }
+};
+
+const updateTasks = async () => {
+  try {
+    const newTasks = await invoke("get_tasks") as SendTask[];
+    
+    // Check for newly completed or failed tasks to show notifications
+    newTasks.forEach(task => {
+      if ((task.status === 'completed' || task.status === 'failed') && !notifiedTasks.value.has(task.id)) {
+        const statusText = task.status === 'completed' ? '发送成功' : '发送失败';
+        showNotification(`邮件任务${statusText}`, `收件人: ${task.recipient.email}\n主题: ${task.recipient.title}`);
+        notifiedTasks.value.add(task.id);
+      }
+    });
+
+    tasks.value = newTasks;
+  } catch (e) {
+    console.error("Failed to get tasks:", e);
+  }
+};
+
 const accounts = ref<Record<string, EmailAccount>>({});
 const sortedAccountKeys = computed(() => {
   const keys = Object.keys(accounts.value);
@@ -376,24 +423,16 @@ async function sendEmail() {
 
     alert("任务已加入队列！");
     activeTab.value = "tasks";
-    fetchTasks();
+    updateTasks();
   } catch (e) {
     alert("Error: " + e);
-  }
-}
-
-async function fetchTasks() {
-  try {
-    tasks.value = await invoke("get_tasks");
-  } catch (e) {
-    console.error(e);
   }
 }
 
 // Poll tasks
 onMounted(() => {
   loadData();
-  setInterval(fetchTasks, 2000);
+  setInterval(updateTasks, 2000);
 });
 </script>
 
@@ -708,60 +747,75 @@ onMounted(() => {
         </div>
         <div class="flex-1 overflow-y-auto p-8">
           <div class="space-y-3">
-            <div v-for="task in tasks" :key="task.id" class="flex items-center p-4 bg-white border border-gray-100 rounded-lg shadow-sm hover:shadow-md transition-shadow">
-              <div class="flex-1">
-                <div class="flex items-center space-x-2">
-                  <span class="font-medium text-gray-900">{{ task.recipient.email }}</span>
-                  <span 
-                    :class="{
-                      'bg-yellow-100 text-yellow-800': task.status === 'pending',
-                      'bg-blue-100 text-blue-800': task.status === 'sending',
-                      'bg-green-100 text-green-800': task.status === 'completed',
-                      'bg-red-100 text-red-800': task.status === 'failed'
-                    }"
-                    class="px-2 py-0.5 rounded-full text-xs font-medium uppercase tracking-wide"
-                  >
-                    {{ 
-                      task.status === 'pending' ? '等待中' :
-                      task.status === 'sending' ? '发送中' :
-                      task.status === 'completed' ? '已完成' :
-                      task.status === 'failed' ? '失败' : task.status
-                    }}
-                  </span>
-                </div>
-                <!-- Progress Bar -->
-                <div class="mt-3 max-w-md">
-                  <div class="flex justify-between items-center mb-1">
-                    <span class="text-xs text-gray-500">{{ task.recipient.title }}</span>
-                    <span class="text-[10px] font-mono text-gray-400">
+            <div v-for="task in tasks" :key="task.id" 
+              class="flex flex-col p-4 bg-white border border-gray-100 rounded-lg shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+              @click="toggleTaskExpansion(task.id)">
+              <div class="flex items-center">
+                <div class="flex-1">
+                  <div class="flex items-center space-x-2">
+                    <span class="font-medium text-gray-900">{{ task.recipient.email }}</span>
+                    <span 
+                      :class="{
+                        'bg-yellow-100 text-yellow-800': task.status === 'pending',
+                        'bg-blue-100 text-blue-800': task.status === 'sending',
+                        'bg-green-100 text-green-800': task.status === 'completed',
+                        'bg-red-100 text-red-800': task.status === 'failed'
+                      }"
+                      class="px-2 py-0.5 rounded-full text-xs font-medium uppercase tracking-wide"
+                    >
                       {{ 
-                        task.status === 'completed' ? '100%' : 
-                        task.status === 'sending' ? '65%' : 
-                        task.status === 'failed' ? '!' : '0%' 
+                        task.status === 'pending' ? '等待中' :
+                        task.status === 'sending' ? '发送中' :
+                        task.status === 'completed' ? '已完成' :
+                        task.status === 'failed' ? '失败' : task.status
                       }}
                     </span>
                   </div>
-                  <div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                    <div 
-                      :class="{
-                        'bg-yellow-400': task.status === 'pending',
-                        'bg-blue-500 animate-pulse': task.status === 'sending',
-                        'bg-green-500': task.status === 'completed',
-                        'bg-red-500': task.status === 'failed'
-                      }"
-                      class="h-full transition-all duration-500 ease-out"
-                      :style="{ 
-                        width: task.status === 'completed' ? '100%' : 
-                               task.status === 'sending' ? '65%' : 
-                               task.status === 'failed' ? '100%' : '5%' 
-                      }"
-                    ></div>
+                  <!-- Progress Bar -->
+                  <div class="mt-3 max-w-md">
+                    <div class="flex justify-between items-center mb-1">
+                      <span class="text-xs text-gray-500">{{ task.recipient.title }}</span>
+                      <span class="text-[10px] font-mono text-gray-400">
+                        {{ 
+                          task.status === 'completed' ? '100%' : 
+                          task.status === 'sending' ? '65%' : 
+                          task.status === 'failed' ? '!' : '0%' 
+                        }}
+                      </span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+                      <div 
+                        :class="{
+                          'bg-yellow-400': task.status === 'pending',
+                          'bg-blue-500 animate-pulse': task.status === 'sending',
+                          'bg-green-500': task.status === 'completed',
+                          'bg-red-500': task.status === 'failed'
+                        }"
+                        class="h-full transition-all duration-500 ease-out"
+                        :style="{ 
+                          width: task.status === 'completed' ? '100%' : 
+                                 task.status === 'sending' ? '65%' : 
+                                 task.status === 'failed' ? '100%' : '5%' 
+                        }"
+                      ></div>
+                    </div>
                   </div>
                 </div>
-                <p v-if="task.error" class="text-xs text-red-600 mt-2 bg-red-50 p-2 rounded border border-red-100">{{ task.error }}</p>
+                <div class="text-xs text-gray-400 font-mono ml-4">
+                  {{ task.id.slice(0, 8) }}
+                </div>
               </div>
-              <div class="text-xs text-gray-400 font-mono">
-                {{ task.id.slice(0, 8) }}
+
+              <!-- Task Details Expansion -->
+              <div v-if="isTaskExpanded(task.id)" class="mt-4 pt-4 border-t border-gray-50 text-[11px] space-y-3 animate-fade-in" @click.stop>
+                <div class="bg-gray-50 p-3 rounded">
+                  <div class="text-gray-400 mb-2 font-bold uppercase text-[10px] tracking-wider">邮件内容预览</div>
+                  <div class="text-gray-600 whitespace-pre-wrap max-h-40 overflow-y-auto leading-relaxed">{{ task.recipient.content }}</div>
+                </div>
+                <div v-if="task.error" class="text-red-600 bg-red-50 p-2 rounded border border-red-100">
+                  <div class="font-bold text-[10px] uppercase mb-1">错误详情</div>
+                  {{ task.error }}
+                </div>
               </div>
             </div>
             
